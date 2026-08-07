@@ -28,7 +28,7 @@ ribossfold_noneon: src/main.cpp $(HDRS)
 verify: src/verify.cpp $(HDRS)
 	$(CXX) $(CXXFLAGS) -o $@ src/verify.cpp
 
-EMCC ?= emcc
+EMCC ?= em++
 EMFLAGS ?= -O3 -std=c++17 -Isrc -lembind \
 	-sMODULARIZE=1 -sEXPORT_NAME=ribossfold -sENVIRONMENT=web,worker \
 	-sINITIAL_MEMORY=268435456

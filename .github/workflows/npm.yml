@@ -79,4 +79,6 @@ jobs:
           name: ribossfold-wasm
 
       - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish *.tgz --access public --tag "${{ inputs.tag || 'latest' }}"

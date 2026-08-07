@@ -1,6 +1,6 @@
 {
   "name": "ribossfold-wasm",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Fast RNA minimum free energy secondary structure prediction",
   "keywords": [
     "rna",
