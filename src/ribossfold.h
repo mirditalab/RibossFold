@@ -47,6 +47,8 @@ static inline __m128i sse2_min_epi32(__m128i a, __m128i b) {
 
 struct RibossFold {
     int n = 0;
+    // Longest allowed base-pair span: (i,j) is only considered when j-i <= maxSpan.
+    int maxSpan = 0;
     std::vector<int> b;
     std::string seq;
     en::EM em;
@@ -151,9 +153,11 @@ struct RibossFold {
         }
     }
 
-    int fold(const std::string& str) {
+    // L <= 0 means no span restriction. Returns the MFE in centikcal.
+    int fold(const std::string& str, int L = 0) {
         seq = str;
         n = (int)str.size();
+        maxSpan = (L > 0 && L < n - 1) ? L : (n > 0 ? n - 1 : 0);
         b.resize(n);
         for (int i = 0; i < n; ++i) {
             char c = str[i];
@@ -163,12 +167,12 @@ struct RibossFold {
                                 : ((c == 'U' || c == 'T') ? 3 : 4);
         }
         em.set(seq, b.data(), n);
-        off.resize(n + 1);
+        off.resize(maxSpan + 2);
         off[0] = 0;
-        for (int s = 0; s < n; ++s) {
+        for (int s = 0; s <= maxSpan; ++s) {
             off[s + 1] = off[s] + (n - s);
         }
-        const int tot = off[n];
+        const int tot = off[maxSpan + 1];
         Vf.assign(tot + PAD, INF);
         FMf.assign(tot + PAD, INF);
         FM1f.assign(tot + PAD, INF);
@@ -177,7 +181,7 @@ struct RibossFold {
         bifP1 = bifBuf.data() + n;
         bifP2 = bifBuf.data() + 2 * (size_t)n;
         const int MLB = t2004::ML_BASE;
-        for (int s = 1; s < n; ++s) {
+        for (int s = 1; s <= maxSpan; ++s) {
             int m = n - s;
             for (int i = 0; i < m; ++i) {
                 int j = i + s, p = pt(i, j), best = INF;
@@ -251,7 +255,7 @@ struct RibossFold {
         Erow.assign(n, 0);
         for (int j = 0; j < n; ++j) {
             int e = (j > 0) ? Erow[j - 1] : 0;
-            for (int k = 0; k <= j; ++k) {
+            for (int k = std::max(0, j - maxSpan); k <= j; ++k) {
                 int v = Vf[off[j - k] + k];
                 if (v >= INF) {
                     continue;
@@ -268,13 +272,16 @@ struct RibossFold {
     }
 
     int getV(int i, int j) const {
-        return Vf[off[j - i] + i];
+        int sp = j - i;
+        return (sp < 0 || sp > maxSpan) ? INF : Vf[off[sp] + i];
     }
     int getFM(int i, int j) const {
-        return FMf[off[j - i] + i];
+        int sp = j - i;
+        return (sp < 0 || sp > maxSpan) ? INF : FMf[off[sp] + i];
     }
     int getFM1(int i, int j) const {
-        return FM1f[off[j - i] + i];
+        int sp = j - i;
+        return (sp < 0 || sp > maxSpan) ? INF : FM1f[off[sp] + i];
     }
     int getFMbif(int i, int j) const {
         int v = INF;
@@ -297,7 +304,7 @@ struct RibossFold {
                 continue;
             }
             bool found = false;
-            for (int k = 0; k <= j; ++k) {
+            for (int k = std::max(0, j - maxSpan); k <= j; ++k) {
                 int v = getV(k, j);
                 if (v >= INF) {
                     continue;
@@ -387,6 +394,123 @@ struct RibossFold {
             return;
         }
         traceFMbif(i, j, dot);
+    }
+
+    //local folding: span-restricted, locally optimal components
+    // Hofacker, Priwitzer & Stadler (2004), Bioinformatics 20(2):186-190. 
+    std::vector<int> f3;
+    // j attaining the min at i, -1 when i contributes nothing
+    std::vector<int> f3arg;
+    void computeF3() {
+        f3.assign(n + 1, 0);
+        f3arg.assign(n + 1, -1);
+        for (int i = n - 1; i >= 0; --i) {
+            // i unpaired branch; no k>i branch, that is f3[i+1]
+            int best = f3[i + 1], bj = -1;
+            int jmax = std::min(i + maxSpan, n - 1);
+            // i+4: TURN=3, same guard as the V fill
+            for (int j = i + 4; j <= jmax; ++j) {
+                int v = getV(i, j);
+                if (v >= INF) {
+                    continue;
+                }
+                int cand = v + extStem(i, j) + f3[j + 1];
+                if (cand < best) {
+                    best = cand;
+                    bj = j;
+                }
+            }
+            f3[i] = best;
+            f3arg[i] = bj;
+        }
+    }
+
+    struct LocalHit {
+        // 0-based inclusive, of the component's outermost pair
+        int start, end;
+        // dot-bracket over [start, end], no flanking context
+        std::string structure;
+        // centikcal: V(start,end) + extStem(start,end)
+        int energy;
+    };
+
+    // A component starts at i iff f3[i] < f3[i+1]
+    // Hits come out 3'->5', the order the descending loop produces them.
+    std::vector<LocalHit> foldLocal(const std::string& str, int L, int* mfe = nullptr) {
+        fold(str, L);
+        computeF3();
+        std::vector<LocalHit> hits;
+        std::string buf(n, '.');
+        for (int i = n - 1; i >= 0; --i) {
+            if (f3[i] >= f3[i + 1]) {
+                continue;
+            }
+            int j = f3arg[i];
+            buf[i] = '(';
+            buf[j] = ')';
+            traceV(i, j, buf);
+            LocalHit h;
+            h.start = i;
+            h.end = j;
+            h.structure = buf.substr(i, j - i + 1);
+            h.energy = getV(i, j) + extStem(i, j);
+            hits.push_back(h);
+            // clear only the window just written, so the buffer costs O(L) per hit
+            for (int k = i; k <= j; ++k) {
+                buf[k] = '.';
+            }
+        }
+        if (mfe) {
+            *mfe = n ? f3[0] : 0;
+        }
+        return hits;
+    }
+
+    static std::vector<LocalHit> maximalOnly(const std::vector<LocalHit>& in) {
+        std::vector<std::pair<int, int>> spine;
+        for (size_t a = 0; a < in.size(); ++a) {
+            const std::string& db = in[a].structure;
+            int m = (int)db.size();
+            std::vector<int> pr(m, -1), st;
+            for (int k = 0; k < m; ++k) {
+                if (db[k] == '(') {
+                    st.push_back(k);
+                } else if (db[k] == ')') {
+                    pr[st.back()] = k;
+                    pr[k] = st.back();
+                    st.pop_back();
+                }
+            }
+            for (int i = 0; i < m && pr[i] > i;) {
+                int j = pr[i], child = -1, cnt = 0;
+                for (int k = i + 1; k < j;) {
+                    if (pr[k] > k) {
+                        if (++cnt == 1) {
+                            child = k;
+                        }
+                        k = pr[k] + 1;
+                    } else {
+                        ++k;
+                    }
+                }
+                if (cnt != 1) {
+                    break;
+                }
+                i = child;
+                spine.push_back(std::make_pair(in[a].start + i, in[a].start + pr[i]));
+            }
+        }
+        std::vector<LocalHit> out;
+        for (size_t a = 0; a < in.size(); ++a) {
+            bool sup = false;
+            for (size_t b = 0; b < spine.size() && !sup; ++b) {
+                sup = spine[b].first == in[a].start && spine[b].second == in[a].end;
+            }
+            if (!sup) {
+                out.push_back(in[a]);
+            }
+        }
+        return out;
     }
 };
 

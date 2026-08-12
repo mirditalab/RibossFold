@@ -47,21 +47,28 @@ struct EM {
     const int* s = nullptr;
     int n = 0;
     std::string seq;
+    // hpInit(L) for L in 0..n
+    std::vector<int> hpTab;
 
     void set(const std::string& str, const int* bases, int len) {
         seq = str;
         s = bases;
         n = len;
+        hpTab.resize(len + 1);
+        for (int L = 0; L <= len; ++L) {
+            if (L <= 30) {
+                hpTab[L] = t2004::hairpin[L];
+            } else {
+                hpTab[L] = (int)(t2004::hairpin[30] + t2004::lxc * std::log(L / 30.0));
+            }
+        }
     }
     int pt(int i, int j) const {
         return pairType(s[i], s[j]);
     }
 
     int hpInit(int L) const {
-        if (L <= 30) {
-            return t2004::hairpin[L];
-        }
-        return (int)(t2004::hairpin[30] + t2004::lxc * std::log(L / 30.0));
+        return hpTab[L];
     }
     int intInit(int L) const {
         if (L <= 30) {
