@@ -7,8 +7,7 @@
 # verified byte-exact against RNAfold -d2 when the file was generated (see
 # util/gen note below). Structure is checked against ribossfold's golden rather
 # than RNAfold's because co-optimal (equal-energy) structures are resolved by
-# implementation-specific traceback tie-breaking. The sample avoids hairpin
-# loops > 30 nt so the golden reproduces exactly across platforms/libm.
+# implementation-specific traceback tie-breaking.
 #
 # Usage: python3 tests/smoke_test.py   (set RIBOSSFOLD=path to override the binary)
 import os
@@ -27,11 +26,14 @@ def main():
     rows = [l.rstrip("\n").split("\t") for l in open(DATA)][1:]
     fails = 0
     for name, seq, ref, mfe, db in rows:
-        out = subprocess.run([BIN], input=seq + "\n", capture_output=True,
+        # empty db: score the reference structure instead of folding
+        args = [BIN, "-e"] if db == "" else [BIN]
+        stdin = f"{seq}\n{ref}\n" if db == "" else seq + "\n"
+        out = subprocess.run(args, input=stdin, capture_output=True,
                              text=True).stdout.strip().split("\n")
-        got = out[1].rsplit(" ", 1)
+        got = out[1].rsplit(" ", 1) if db else out[0].rsplit(" ", 1)
         got_db, got_mfe = got[0], got[1].strip("()")
-        if got_mfe != mfe or got_db != db:
+        if got_mfe != mfe or (db and got_db != db):
             fails += 1
             print(f"FAIL {name} (len {len(seq)}): "
                   f"MFE {got_mfe} vs {mfe}; structure {'ok' if got_db == db else 'DIFFERS'}")

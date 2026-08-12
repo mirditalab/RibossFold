@@ -61,19 +61,19 @@ struct EM {
         if (L <= 30) {
             return t2004::hairpin[L];
         }
-        return (int)std::lround(t2004::hairpin[30] + t2004::lxc * std::log(L / 30.0));
+        return (int)(t2004::hairpin[30] + t2004::lxc * std::log(L / 30.0));
     }
     int intInit(int L) const {
         if (L <= 30) {
             return t2004::internal[L];
         }
-        return (int)std::lround(t2004::internal[30] + t2004::lxc * std::log(L / 30.0));
+        return (int)(t2004::internal[30] + t2004::lxc * std::log(L / 30.0));
     }
     int blgInit(int L) const {
         if (L <= 30) {
             return t2004::bulge[L];
         }
-        return (int)std::lround(t2004::bulge[30] + t2004::lxc * std::log(L / 30.0));
+        return (int)(t2004::bulge[30] + t2004::lxc * std::log(L / 30.0));
     }
 
     int eHairpin(int i, int j) const {
